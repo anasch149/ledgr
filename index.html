@@ -399,7 +399,14 @@ document.addEventListener('keydown',ev=>{if(ev.key==='Escape')closeAdd();if(ev.k
 
 function sortE(){E.sort((a,b)=>a.date===b.date?(b.ts||0)-(a.ts||0):(a.date<b.date?1:-1))}
 function load(o){if(!o||typeof o!=='object')return false;const base=DEF();S=Object.assign(base,o.S||{});if(!Array.isArray(S.wait))S.wait=[];if(!Array.isArray(S.people))S.people=[];if(!Array.isArray(S.lend))S.lend=[];E=Array.isArray(o.E)?o.E.filter(x=>x&&x.id&&x.date):[];U=o.u||0;sortE();return true}
-window.__ledgr={get:()=>JSON.parse(JSON.stringify({S,E,u:U})),set:d=>{load(d);try{localStorage.setItem(LS,JSON.stringify({S,E,u:U}))}catch(x){}render()},redraw:()=>render()};
+function mergeData(c,l){const by=(a,b)=>{const m=new Map();(a||[]).forEach(x=>x&&x.id&&m.set(x.id,x));(b||[]).forEach(x=>x&&x.id&&m.set(x.id,x));return[...m.values()]};
+ const cS=c.S||{},lS=l.S||{},has=x=>(x.budgets||[]).some(b=>num(b.amt)>0)||(x.goals||[]).some(g=>num(g.target)>0);
+ const base=has(lS)||!has(cS)?lS:cS,other=base===lS?cS:lS;
+ const S2=Object.assign({},other,base);
+ S2.people=by(other.people,base.people);S2.lend=by(other.lend,base.lend);S2.wait=by(other.wait,base.wait);
+ S2.income=Object.assign({},other.income||{},base.income||{});S2.nw=Object.assign({},other.nw||{},base.nw||{});
+ return{S:S2,E:by(c.E,l.E),u:Date.now()}}
+window.__ledgr={merge:mergeData,get:()=>JSON.parse(JSON.stringify({S,E,u:U})),set:d=>{load(d);try{localStorage.setItem(LS,JSON.stringify({S,E,u:U}))}catch(x){}render()},redraw:()=>render()};
 try{const raw=localStorage.getItem(LS);if(raw)load(JSON.parse(raw))}catch(x){}
 if(location.hash.startsWith('#import=')){try{const b=location.hash.slice(8).replace(/-/g,'+').replace(/_/g,'/');const txt=decodeURIComponent(escape(atob(b)));const o=JSON.parse(txt);const keepP=S.people||[],keepL=S.lend||[];if(!E.length&&load(o)){if(!S.people.length&&keepP.length){S.people=keepP;S.lend=keepL}persist();setTimeout(()=>toast('Your data is loaded'),300)}}catch(x){toast('Could not read the setup link')}history.replaceState(null,'',location.pathname)}
 document.addEventListener('click',ev=>{const el=ev.target.closest('[data-act="backup"],[data-act="restore"]');if(!el)return;
@@ -433,7 +440,7 @@ onAuthStateChanged(auth,async u=>{
  if(!u){C.status='off';L.redraw();return}
  ref=doc(db,'users',u.uid,'data','main');C.status='syncing';L.redraw();
  try{const s=await getDoc(ref),loc=L.get();
-  if(s.exists()&&(s.data().u||0)>=(loc.u||0))L.set(s.data());else C.push();
+  if(s.exists()){const d=L.merge(s.data(),loc);L.set(d);C.push()}else C.push();
   if(C.status==='syncing')C.status='synced'}catch(x){C.status='error'}
  unsub=onSnapshot(ref,s=>{if(s.metadata.hasPendingWrites||!s.exists())return;const d=s.data();if((d.u||0)>(L.get().u||0))L.set(d)},()=>{});
  L.redraw()});
