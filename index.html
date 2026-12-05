@@ -154,7 +154,8 @@ let S=DEF(),E=[],tab='home',M=today().slice(0,7),ref=null,col=null,loaded=false,
 const draft={bucket:'household',acct:'meezan'};
 
 const LS='ledgr-v1';
-function persist(){try{localStorage.setItem(LS,JSON.stringify({S,E}))}catch(x){toast('Could not save on this phone')}}
+let U=0;
+function persist(){U=Date.now();try{localStorage.setItem(LS,JSON.stringify({S,E,u:U}))}catch(x){toast('Could not save on this phone')}if(window.LedgrCloud)LedgrCloud.push()}
 const save=()=>persist();
 async function flush(){saveT=null;if(!ref)return;if(saving){again=true;return}saving=true;
  try{await ref.set(JSON.parse(JSON.stringify(S)))}catch(e){toast('Could not save ('+(e&&e.code||'error')+')')}
@@ -182,7 +183,7 @@ function vHome(){
  const flex=S.budgets.filter(b=>b.acct==='islami').reduce((s,b)=>s+num(b.amt)-spentBy(me,b.id),0);
  let h=hero('Spent this month','Rs '+fmt(spent),pct(spent,planned),left<0,
   `<span>Budget ${fmt(planned)}</span><span>${me.length} expense${me.length===1?'':'s'} logged</span>`);
- if(E.length&&bkOld())h+=`<section class="sec"><div class="card row" data-act="tab:more" style="cursor:pointer"><span><b class="warn">Backup due</b><div class="mute">Tap, then Save backup at the bottom of Wealth</div></span><span class="num">›</span></div></section>`;
+ if(!(window.LedgrCloud&&LedgrCloud.user))h+=`<section class="sec"><div class="card row" data-act="tab:more" style="cursor:pointer"><span><b class="warn">Turn on cloud sync</b><div class="mute">So your data is safe if you lose or change your phone</div></span><span class="num">›</span></div></section>`;
  h+=`<section class="sec"><h2>Income this month</h2><div class="card">
  ${[['fiverr','Mine'],['brother','Bro'],['other','Other']].map(([k,l])=>`<div class="field"><label for="i-${k}">${l}</label><input class="in num" id="i-${k}" inputmode="numeric" data-f="inc:${k}" value="${I[k]?fmt(I[k]):''}" placeholder="0"></div>`).join('')}
  <div class="tot row"><span>Total income</span><b class="num">Rs ${fmt(income)}</b></div>
@@ -230,7 +231,10 @@ function vMore(){
  const nwTot=k=>{const r=S.nw[k];if(!r)return null;return ACCTS.reduce((s,a)=>s+num(r[a.id]),0)-num(r.card)};
  const cur=S.nw[M]||{},tot=nwTot(M),prev=nwTot(addM(M,-1));
  const ks=Array.from({length:12},(_,i)=>addM(M,i-11)),vals=ks.map(nwTot),mx=Math.max(1,...vals.map(v=>v||0));
+ const C=window.LedgrCloud,st={off:'Off',syncing:'Connecting…',saving:'Saving…',synced:'Synced ✓',error:'Could not sync, will retry'};
+ const cloud=`<section class="sec"><h2>Cloud sync</h2><div class="card">${!C?'<p class="mute" style="margin:0">Loading…</p>':C.user?`<div class="row"><div><b>${esc(C.user.email)}</b><div class="${C.status==='error'?'bad':'save'}" style="font-size:14px">${st[C.status]||''}</div></div><button class="btn ghost" data-act="cl-out">Sign out</button></div><p class="mute" style="margin:10px 0 0">Every change saves online automatically. On a new phone, just sign in with the same email and password.</p>`:`<p class="mute" style="margin:0 0 10px">Sign in so every change saves online automatically. First time? Type your email and a new password, then tap Create account.</p><div class="field"><label for="cl-e">Email</label><input class="in" id="cl-e" type="email" autocomplete="username" style="text-align:left"></div><div class="field"><label for="cl-p">Password</label><input class="in" id="cl-p" type="password" autocomplete="current-password" style="text-align:left" placeholder="6+ characters"></div><div class="addw" style="flex-wrap:wrap"><button class="btn" data-act="cl-in">Sign in</button><button class="btn ghost" data-act="cl-up">Create account</button><button class="btn ghost" data-act="cl-reset">Forgot password</button></div>`}</div></section>`;
  let h=hero('Net worth (cash and accounts)',tot==null?'Not filled yet':'Rs '+fmt(tot),100,false,prev!=null&&tot!=null?`<span>${tot-prev>=0?'Up':'Down'} ${fmt(Math.abs(tot-prev))} from ${mlabel(addM(M,-1))}</span>`:`<span>Fill once at the end of each month</span>`);
+ h+=cloud;
  h+=`<section class="sec"><h2>Last 12 months</h2><div class="card"><div class="nwbars">${ks.map((k,i)=>`<div class="${k===M?'cur':''}" style="height:${vals[i]?Math.max(2,vals[i]/mx*100):0}%" title="${mlabel(k)}"></div>`).join('')}</div><div class="nwlab">${ks.map(k=>`<span>${MN[+k.slice(5)-1].slice(0,1)}</span>`).join('')}</div></div></section>`;
  h+=`<section class="sec"><h2>Balances for ${mlabel(M)}</h2><div class="card">${ACCTS.map(a=>`<div class="field"><label for="n-${a.id}">${a.n}<div class="mute">${a.j}</div></label><input class="in num" id="n-${a.id}" inputmode="numeric" data-f="nw:${a.id}" value="${cur[a.id]!=null&&cur[a.id]!==''?fmt(cur[a.id]):''}" placeholder="0"></div>`).join('')}
  <div class="field"><label for="n-card" class="bad">Credit card owed</label><input class="in num" id="n-card" inputmode="numeric" data-f="nw:card" value="${cur.card?fmt(cur.card):''}" placeholder="0"></div></div></section>`;
@@ -277,6 +281,13 @@ document.addEventListener('click',ev=>{
  if(a==='tab'){tab=b;render();window.scrollTo(0,0)}
  else if(a==='month'){M=addM(M,+b);render()}
  else if(a==='open-add')openAdd();
+ else if(a.startsWith('cl-')){const C=window.LedgrCloud;if(!C)return;const em=($('#cl-e')||{}).value?.trim(),pw=($('#cl-p')||{}).value||'';
+  const msg=x=>{const c=(x&&x.code)||'';toast(c.includes('invalid-credential')||c.includes('wrong-password')||c.includes('user-not-found')?'Wrong email or password':c.includes('email-already')?'Account exists, tap Sign in':c.includes('weak-password')?'Password needs 6+ characters':c.includes('invalid-email')?'Check the email':c.includes('network')?'No internet':'Could not do that, try again')};
+  if(a==='cl-out'){C.out();return}
+  if(!em){toast('Type your email first');return}
+  if(a==='cl-reset'){C.reset(em).then(()=>toast('Reset email sent')).catch(msg);return}
+  if(pw.length<6){toast('Password needs 6+ characters');return}
+  (a==='cl-in'?C.signIn(em,pw):C.signUp(em,pw)).then(()=>toast('Signed in, syncing')).catch(msg)}
  else if(a==='addto')openAdd(b);
  else if(a==='edit'){const e=E.find(x=>x.id===b);if(!e)return;openAdd(e.bucket);draft.edit=e.id;draft.acct=e.acct;$('#d-amt').value=fmt(e.amt);$('#d-item').value=e.item||'';$('#d-date').value=e.date;$('#d-title').textContent='Edit expense';$('#d-save').textContent='Save changes';drawSheet()}
  else if(a==='close-add')closeAdd();
@@ -306,7 +317,8 @@ document.addEventListener('change',ev=>{
 document.addEventListener('keydown',ev=>{if(ev.key==='Escape')closeAdd();if(ev.key==='Enter'&&ev.target.id==='d-amt')saveExp()});
 
 function sortE(){E.sort((a,b)=>a.date===b.date?(b.ts||0)-(a.ts||0):(a.date<b.date?1:-1))}
-function load(o){if(!o||typeof o!=='object')return false;const base=DEF();S=Object.assign(base,o.S||{});if(!Array.isArray(S.wait))S.wait=[];E=Array.isArray(o.E)?o.E.filter(x=>x&&x.id&&x.date):[];sortE();return true}
+function load(o){if(!o||typeof o!=='object')return false;const base=DEF();S=Object.assign(base,o.S||{});if(!Array.isArray(S.wait))S.wait=[];E=Array.isArray(o.E)?o.E.filter(x=>x&&x.id&&x.date):[];U=o.u||0;sortE();return true}
+window.__ledgr={get:()=>JSON.parse(JSON.stringify({S,E,u:U})),set:d=>{load(d);try{localStorage.setItem(LS,JSON.stringify({S,E,u:U}))}catch(x){}render()},redraw:()=>render()};
 try{const raw=localStorage.getItem(LS);if(raw)load(JSON.parse(raw))}catch(x){}
 if(location.hash.startsWith('#import=')){try{const b=location.hash.slice(8).replace(/-/g,'+').replace(/_/g,'/');const txt=decodeURIComponent(escape(atob(b)));const o=JSON.parse(txt);if(!E.length&&load(o)){persist();setTimeout(()=>toast('Your data is loaded'),300)}}catch(x){toast('Could not read the setup link')}history.replaceState(null,'',location.pathname)}
 document.addEventListener('click',ev=>{const el=ev.target.closest('[data-act="backup"],[data-act="restore"]');if(!el)return;
@@ -320,6 +332,31 @@ document.addEventListener('change',ev=>{if(ev.target.id!=='rfile')return;const f
 render();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
+</script>
+<script type="module">
+import {initializeApp} from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js';
+import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,sendPasswordResetEmail,signOut} from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js';
+import {initializeFirestore,persistentLocalCache,doc,getDoc,setDoc,onSnapshot} from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js';
+const app=initializeApp({apiKey:"AIzaSyAI42SFBRARSR-u-FrH6BpIFYIbdqCDBEg",authDomain:"ledgr-b66f2.firebaseapp.com",projectId:"ledgr-b66f2",storageBucket:"ledgr-b66f2.firebasestorage.app",messagingSenderId:"436948872825",appId:"1:436948872825:web:6f348aaaa91cd93edcaea8"});
+const auth=getAuth(app);
+let db;try{db=initializeFirestore(app,{localCache:persistentLocalCache()})}catch(x){db=initializeFirestore(app,{})}
+let ref=null,unsub=null,t=null;const L=window.__ledgr;
+const C=window.LedgrCloud={user:null,status:'off',
+ signIn:(e,p)=>signInWithEmailAndPassword(auth,e,p),
+ signUp:(e,p)=>createUserWithEmailAndPassword(auth,e,p),
+ reset:e=>sendPasswordResetEmail(auth,e),
+ out:()=>signOut(auth),
+ push(){if(!ref)return;clearTimeout(t);t=setTimeout(async()=>{const d=L.get();C.status='saving';L.redraw();try{await setDoc(ref,{S:d.S,E:d.E,u:d.u});C.status='synced'}catch(x){C.status='error'}L.redraw()},800)}};
+onAuthStateChanged(auth,async u=>{
+ C.user=u;if(unsub){unsub();unsub=null}ref=null;
+ if(!u){C.status='off';L.redraw();return}
+ ref=doc(db,'users',u.uid,'data','main');C.status='syncing';L.redraw();
+ try{const s=await getDoc(ref),loc=L.get();
+  if(s.exists()&&(s.data().u||0)>=(loc.u||0))L.set(s.data());else C.push();
+  if(C.status==='syncing')C.status='synced'}catch(x){C.status='error'}
+ unsub=onSnapshot(ref,s=>{if(s.metadata.hasPendingWrites||!s.exists())return;const d=s.data();if((d.u||0)>(L.get().u||0))L.set(d)},()=>{});
+ L.redraw()});
+L.redraw();
 </script>
 </body>
 </html>
