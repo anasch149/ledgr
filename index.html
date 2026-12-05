@@ -182,6 +182,7 @@ function vHome(){
  const flex=S.budgets.filter(b=>b.acct==='islami').reduce((s,b)=>s+num(b.amt)-spentBy(me,b.id),0);
  let h=hero('Spent this month','Rs '+fmt(spent),pct(spent,planned),left<0,
   `<span>Budget ${fmt(planned)}</span><span>${me.length} expense${me.length===1?'':'s'} logged</span>`);
+ if(E.length&&bkOld())h+=`<section class="sec"><div class="card row" data-act="tab:more" style="cursor:pointer"><span><b class="warn">Backup due</b><div class="mute">Tap, then Save backup at the bottom of Wealth</div></span><span class="num">›</span></div></section>`;
  h+=`<section class="sec"><h2>Income this month</h2><div class="card">
  ${[['fiverr','Mine'],['brother','Bro'],['other','Other']].map(([k,l])=>`<div class="field"><label for="i-${k}">${l}</label><input class="in num" id="i-${k}" inputmode="numeric" data-f="inc:${k}" value="${I[k]?fmt(I[k]):''}" placeholder="0"></div>`).join('')}
  <div class="tot row"><span>Total income</span><b class="num">Rs ${fmt(income)}</b></div>
@@ -223,6 +224,8 @@ function vGoals(){
  <div class="tot row"><span>Saved by skipping</span><b class="num save">Rs ${fmt(saved)}</b></div></div></section>`;
  return h}
 
+const lastBk=()=>{try{return localStorage.getItem('ledgr-lastbk')}catch(x){return null}};
+const bkOld=()=>{const l=lastBk();return !l||addD(l,7)<=today()};
 function vMore(){
  const nwTot=k=>{const r=S.nw[k];if(!r)return null;return ACCTS.reduce((s,a)=>s+num(r[a.id]),0)-num(r.card)};
  const cur=S.nw[M]||{},tot=nwTot(M),prev=nwTot(addM(M,-1));
@@ -244,7 +247,7 @@ function vMore(){
  <li>Over 5,000 and not planned: Wait list first.</li>
  <li>Savings never go below the emergency floor. If they do, refill it first.</li>
  <li>Sunday: a 15-minute check. Month end: fill in your net worth.</li></ol></div>
- </section><section class="sec"><h2>Backup</h2><div class="card"><p class="mute" style="margin:0 0 12px">Your data is saved only on this phone. Make a backup every week, and before deleting the app.</p><div class="addw" style="flex-wrap:wrap"><button class="btn" data-act="backup">Save backup</button><button class="btn ghost" data-act="restore">Restore backup</button></div><input type="file" id="rfile" accept=".json,application/json" style="display:none"></div></section>`;
+ </section><section class="sec"><h2>Backup</h2><div class="card"><p class="mute" style="margin:0 0 6px">Your data is saved only on this phone. Tap Save backup, then <b>Save to Files</b> → <b>iCloud Drive</b> → <b>Replace</b>. It is always the same file: Ledgr-backup.json.</p><p style="margin:0 0 12px" class="${bkOld()?'warn':'mute'}">${lastBk()?'Last backup: '+dlabel(lastBk()):'No backup yet'}</p><div class="addw" style="flex-wrap:wrap"><button class="btn" data-act="backup">Save backup</button><button class="btn ghost" data-act="restore">Restore backup</button></div><input type="file" id="rfile" accept=".json,application/json" style="display:none"></div></section>`;
  return h}
 
 function render(){
@@ -307,7 +310,11 @@ function load(o){if(!o||typeof o!=='object')return false;const base=DEF();S=Obje
 try{const raw=localStorage.getItem(LS);if(raw)load(JSON.parse(raw))}catch(x){}
 if(location.hash.startsWith('#import=')){try{const b=location.hash.slice(8).replace(/-/g,'+').replace(/_/g,'/');const txt=decodeURIComponent(escape(atob(b)));const o=JSON.parse(txt);if(!E.length&&load(o)){persist();setTimeout(()=>toast('Your data is loaded'),300)}}catch(x){toast('Could not read the setup link')}history.replaceState(null,'',location.pathname)}
 document.addEventListener('click',ev=>{const el=ev.target.closest('[data-act="backup"],[data-act="restore"]');if(!el)return;
- if(el.dataset.act==='backup'){const blob=new Blob([JSON.stringify({app:'ledgr',v:1,at:new Date().toISOString(),S,E},null,1)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='ledgr-backup-'+today()+'.json';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000)}
+ if(el.dataset.act==='backup'){const txt=JSON.stringify({app:'ledgr',v:1,at:new Date().toISOString(),S,E},null,1);const name='Ledgr-backup.json';
+  const done=()=>{try{localStorage.setItem('ledgr-lastbk',today())}catch(x){}render()};
+  let f=null;try{f=new File([txt],name,{type:'application/json'})}catch(x){}
+  if(f&&navigator.canShare&&navigator.canShare({files:[f]})){navigator.share({files:[f],title:'Ledgr backup'}).then(done).catch(x=>{if(x&&x.name!=='AbortError')toast('Could not share the backup')})}
+  else{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:'application/json'}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);done()}}
  else $('#rfile').click()});
 document.addEventListener('change',ev=>{if(ev.target.id!=='rfile')return;const f=ev.target.files[0];if(!f)return;f.text().then(t=>{const o=JSON.parse(t);if(o.app!=='ledgr')throw 0;load(o);persist();render();toast('Backup restored')}).catch(()=>toast('That is not a Ledgr backup'));ev.target.value=''});
 render();
